@@ -38,8 +38,14 @@ jobs:
       - name: fuzz every target (found by parsing, not listed)
         run: |
           set +e
-          "$(go -C "${{ github.workspace }}/tools/fuzzrun" tool -n github.com/go-fleettools/fuzzrun)" run --time 3m --jobs 2 --parallel 2 --logs fuzz-logs
+          fuzzrun="$(go -C "${{ github.workspace }}/tools/fuzzrun" tool -n github.com/go-fleettools/fuzzrun)"
+          # fuzzrun fuzzes one Go module per call and skips the nested ones:
+          # cmd/fido is its own module, so it gets its own call.
+          "$fuzzrun" run --time 3m --jobs 2 --parallel 2 --logs fuzz-logs
           status=$?
+          "$fuzzrun" run --dir cmd/fido --time 3m --jobs 2 --parallel 2 --logs fuzz-logs-cmd-fido
+          cmd_status=$?
+          if [ "$status" -eq 0 ]; then status=$cmd_status; fi
           if [ "$status" -ne 0 ]; then
             echo "::error::fuzzrun failed (exit $status: 1 = a crash or failure, 2 = could not run)"
             exit "$status"
@@ -49,12 +55,16 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: fuzz-findings-${{ matrix.arch }}
-          path: testdata/fuzz/
+          path: |
+            testdata/fuzz/
+            cmd/fido/testdata/fuzz/
           if-no-files-found: ignore
       - name: upload the per-target logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: fuzz-logs-${{ matrix.arch }}
-          path: fuzz-logs/
+          path: |
+            fuzz-logs/
+            fuzz-logs-cmd-fido/
           if-no-files-found: ignore
